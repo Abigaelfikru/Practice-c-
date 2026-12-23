@@ -1,0 +1,194 @@
+﻿@page "/"
+@rendermode InteractiveServer
+@using PatientApp
+@using System.Linq
+
+<PageTitle>Addis Care Clinic</PageTitle>
+
+<div style="max-width: 850px;">
+    <h2>Addis Care Clinic — Patient Appointments</h2>
+    <hr />
+
+    @if (!showReport)
+    {
+        <!-- SCREEN 1: APPOINTMENT ENTRY FORM -->
+        <h4>New Appointment Entry</h4>
+
+        @if (!string.IsNullOrEmpty(statusMessage))
+        {
+            <div class="alert @(isError ? "alert-danger" : "alert-success")">
+                @statusMessage
+            </div>
+        }
+
+        <div class="mb-3">
+            <label class="form-label"><strong>Patient Name:</strong></label>
+            <input type="text" class="form-control" placeholder="e.g., Selamawit Bekele" @bind="patientName" />
+        </div>
+
+        <div class="mb-3">
+            <label class="form-label"><strong>Phone (10 digits):</strong></label>
+            <input type="text" class="form-control" placeholder="e.g., 0911223344" @bind="phone" />
+        </div>
+
+        <div class="mb-3">
+            <label class="form-label"><strong>Doctor:</strong></label>
+            <select class="form-select" @bind="selectedDoctor">
+                @foreach (var doc in doctors)
+                {
+                    <option value="@doc">@doc</option>
+                }
+            </select>
+        </div>
+
+        <div class="mb-3">
+            <label class="form-label"><strong>Appointment Date:</strong></label>
+            <input type="date" class="form-control" @bind="appointmentDate" />
+        </div>
+
+        <div class="mb-3">
+            <label class="form-label"><strong>Time Slot:</strong></label>
+            <select class="form-select" @bind="selectedTime">
+                @foreach (var slot in timeSlots)
+                {
+                    <option value="@slot">@slot</option>
+                }
+            </select>
+        </div>
+
+        <div class="mt-4">
+            <button class="btn btn-primary me-2" @onclick="SaveAppointment">Save</button>
+            <button class="btn btn-outline-secondary me-2" @onclick="ClearForm">Clear</button>
+            <button class="btn btn-dark" @onclick="OpenDailyReport">Daily Report</button>
+        </div>
+    }
+    else
+    {
+        <!-- SCREEN 2: DAILY REPORT (TODAY'S APPOINTMENTS) -->
+        <div class="d-flex justify-content-between align-items-center mb-3">
+            <h4>Today's Appointments (@DateTime.Today.ToString("yyyy-MM-dd"))</h4>
+            <button class="btn btn-outline-dark" @onclick="() => showReport = false">Back to Entry</button>
+        </div>
+
+        <p class="fs-5">
+            <strong>Remaining calls: @RemainingCalls of @TodayAppointments.Count</strong>
+        </p>
+
+        <table class="table table-bordered table-striped">
+            <thead class="table-dark">
+                <tr>
+                    <th>Time</th>
+                    <th>Patient Name</th>
+                    <th>Phone</th>
+                    <th>Doctor</th>
+                    <th>Call Done</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var appt in TodayAppointments)
+                {
+                    <tr>
+                        <td>@appt.TimeSlot</td>
+                        <td>@appt.PatientName</td>
+                        <td>@appt.Phone</td>
+                        <td>@appt.Doctor</td>
+                        <td>
+                            <input type="checkbox" class="form-check-input" @bind="appt.CallDone" />
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    }
+</div>
+
+@code {
+    // Dropdown lists from Slide 7
+    List<string> doctors = new List<string>
+    {
+        "Dr. Selamawit (General)",
+        "Dr. Dawit (Pediatrics)",
+        "Dr. Hana (Dermatology)",
+        "Dr. Biruk (Dental)",
+        "Dr. Meron (ENT)"
+    };
+
+    List<string> timeSlots = new List<string>
+    {
+        "08:00", "08:30", "09:00", "09:30", "10:00", "10:30",
+        "11:00", "11:30", "12:00", "13:00", "13:30", "14:00",
+        "14:30", "15:00", "15:30", "16:00"
+    };
+
+    // Form input fields
+    string patientName = "";
+    string phone = "";
+    string selectedDoctor = "Dr. Selamawit (General)";
+    DateTime appointmentDate = DateTime.Today;
+    string selectedTime = "08:00";
+
+    // UI state & validation feedback
+    string statusMessage = "";
+    bool isError = false;
+    bool showReport = false;
+
+    // Filtered & sorted list for Today's Report (Slide 8)
+    List<Appointment> TodayAppointments => ClinicData.Appointments
+        .Where(a => a.Date.Date == DateTime.Today)
+        .OrderBy(a => a.TimeSlot)
+        .ToList();
+
+    int RemainingCalls => TodayAppointments.Count(a => !a.CallDone);
+
+    void SaveAppointment()
+    {
+        // Validation 1: Patient Name cannot be empty
+        if (string.IsNullOrWhiteSpace(patientName))
+        {
+            isError = true;
+            statusMessage = "Validation Error: Please enter the patient's full name.";
+            return;
+        }
+
+        // Validation 2: Phone must be 10 digits (all numbers)
+        string cleanPhone = phone.Trim();
+        if (cleanPhone.Length != 10 || !cleanPhone.All(char.IsDigit))
+        {
+            isError = true;
+            statusMessage = "Validation Error: Phone number must be exactly 10 digits (e.g., 0911223344).";
+            return;
+        }
+
+        // Create and save new Appointment object
+        ClinicData.Appointments.Add(new Appointment
+        {
+            PatientName = patientName.Trim(),
+            Phone = cleanPhone,
+            Doctor = selectedDoctor,
+            Date = appointmentDate,
+            TimeSlot = selectedTime,
+            CallDone = false
+        });
+
+        ClearForm();
+        isError = false;
+        statusMessage = "Success: Appointment saved!";
+    }
+
+    void ClearForm()
+    {
+        patientName = "";
+        phone = "";
+        selectedDoctor = doctors[0];
+        appointmentDate = DateTime.Today;
+        selectedTime = timeSlots[0];
+        statusMessage = "";
+    }
+
+    void OpenDailyReport()
+    {
+        statusMessage = "";
+        showReport = true;
+    }
+}
+
