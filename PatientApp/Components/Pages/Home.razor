@@ -1,6 +1,5 @@
 ﻿@page "/"
 @rendermode InteractiveServer
-@using PatientApp
 @using System.Linq
 
 <PageTitle>Addis Care Clinic</PageTitle>
@@ -13,13 +12,6 @@
     {
         <!-- SCREEN 1: APPOINTMENT ENTRY FORM -->
         <h4>New Appointment Entry</h4>
-
-        @if (!string.IsNullOrEmpty(statusMessage))
-        {
-            <div class="alert @(isError ? "alert-danger" : "alert-success")">
-                @statusMessage
-            </div>
-        }
 
         <div class="mb-3">
             <label class="form-label"><strong>Patient Name:</strong></label>
@@ -59,7 +51,7 @@
         <div class="mt-4">
             <button class="btn btn-primary me-2" @onclick="SaveAppointment">Save</button>
             <button class="btn btn-outline-secondary me-2" @onclick="ClearForm">Clear</button>
-            <button class="btn btn-dark" @onclick="OpenDailyReport">Daily Report</button>
+            <button class="btn btn-dark" @onclick="() => showReport = true">Daily Report</button>
         </div>
     }
     else
@@ -68,6 +60,17 @@
         <div class="d-flex justify-content-between align-items-center mb-3">
             <h4>Today's Appointments (@DateTime.Today.ToString("yyyy-MM-dd"))</h4>
             <button class="btn btn-outline-dark" @onclick="() => showReport = false">Back to Entry</button>
+        </div>
+
+        <div class="mb-3">
+            <label class="form-label"><strong>Filter by Doctor:</strong></label>
+            <select class="form-select w-50" @bind="doctorFilter">
+                <option value="All">All Doctors</option>
+                @foreach (var doc in doctors)
+                {
+                    <option value="@doc">@doc</option>
+                }
+            </select>
         </div>
 
         <p class="fs-5">
@@ -82,6 +85,7 @@
                     <th>Phone</th>
                     <th>Doctor</th>
                     <th>Call Done</th>
+                    <th>Action</th>
                 </tr>
             </thead>
             <tbody>
@@ -95,6 +99,9 @@
                         <td>
                             <input type="checkbox" class="form-check-input" @bind="appt.CallDone" />
                         </td>
+                        <td>
+                            <button class="btn btn-sm btn-outline-danger" @onclick="() => CancelAppointment(appt)">Cancel</button>
+                        </td>
                     </tr>
                 }
             </tbody>
@@ -102,8 +109,27 @@
     }
 </div>
 
+<!-- CLEAN POP-UP WINDOW (NO LINK NAME) -->
+@if (!string.IsNullOrEmpty(popupMessage))
+{
+    <div class="modal fade show d-block" style="background-color: rgba(0,0,0,0.5);" tabindex="-1">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">@popupTitle</h5>
+                </div>
+                <div class="modal-body">
+                    <p>@popupMessage</p>
+                </div>
+                <div class="modal-footer">
+                    <button class="btn btn-primary" @onclick="ClosePopup">OK</button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
 @code {
-    // Dropdown lists from Slide 7
     List<string> doctors = new List<string>
     {
         "Dr. Selamawit (General)",
@@ -120,46 +146,64 @@
         "14:30", "15:00", "15:30", "16:00"
     };
 
-    // Form input fields
     string patientName = "";
     string phone = "";
     string selectedDoctor = "Dr. Selamawit (General)";
     DateTime appointmentDate = DateTime.Today;
     string selectedTime = "08:00";
 
-    // UI state & validation feedback
-    string statusMessage = "";
-    bool isError = false;
     bool showReport = false;
+    string doctorFilter = "All";
 
-    // Filtered & sorted list for Today's Report (Slide 8)
+    // Clean pop-up variables
+    string popupTitle = "";
+    string popupMessage = "";
+
     List<Appointment> TodayAppointments => ClinicData.Appointments
         .Where(a => a.Date.Date == DateTime.Today)
+        .Where(a => doctorFilter == "All" || a.Doctor == doctorFilter)
         .OrderBy(a => a.TimeSlot)
         .ToList();
 
     int RemainingCalls => TodayAppointments.Count(a => !a.CallDone);
 
+    void ShowPopup(string title, string message)
+    {
+        popupTitle = title;
+        popupMessage = message;
+    }
+
+    void ClosePopup()
+    {
+        popupMessage = "";
+    }
+
     void SaveAppointment()
     {
-        // Validation 1: Patient Name cannot be empty
         if (string.IsNullOrWhiteSpace(patientName))
         {
-            isError = true;
-            statusMessage = "Validation Error: Please enter the patient's full name.";
+            ShowPopup("Validation Error", "Please enter the patient's full name.");
             return;
         }
 
-        // Validation 2: Phone must be 10 digits (all numbers)
         string cleanPhone = phone.Trim();
         if (cleanPhone.Length != 10 || !cleanPhone.All(char.IsDigit))
         {
-            isError = true;
-            statusMessage = "Validation Error: Phone number must be exactly 10 digits (e.g., 0911223344).";
+            ShowPopup("Validation Error", "Phone number must be exactly 10 digits (e.g., 0911223344).");
             return;
         }
 
-        // Create and save new Appointment object
+        bool isDoubleBooked = ClinicData.Appointments.Any(a =>
+            a.Doctor == selectedDoctor &&
+            a.Date.Date == appointmentDate.Date &&
+            a.TimeSlot == selectedTime);
+
+        if (isDoubleBooked)
+        {
+            ShowPopup("Schedule Conflict", $"{selectedDoctor} already has an appointment at {selectedTime} on that date.");
+            return;
+        }
+
         ClinicData.Appointments.Add(new Appointment
         {
             PatientName = patientName.Trim(),
@@ -170,9 +214,14 @@
             CallDone = false
         });
 
+        ShowPopup("Appointment Saved", $"Success! Appointment booked for {patientName}.");
         ClearForm();
-        isError = false;
-        statusMessage = "Success: Appointment saved!";
+    }
+
+    void CancelAppointment(Appointment appt)
+    {
+        ClinicData.Appointments.Remove(appt);
+        ShowPopup("Appointment Canceled", $"Canceled appointment for {appt.PatientName}.");
     }
 
     void ClearForm()
@@ -182,13 +231,8 @@
         selectedDoctor = doctors[0];
         appointmentDate = DateTime.Today;
         selectedTime = timeSlots[0];
-        statusMessage = "";
-    }
-
-    void OpenDailyReport()
-    {
-        statusMessage = "";
-        showReport = true;
     }
 }
+
+
 
